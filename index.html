@@ -23,16 +23,14 @@
 </script>
 <meta name="description" content="Systematic US equity research with a defensive macro ETF sleeve: walk-forward backtests, a paper account, and simulated live tracks. No real capital is deployed." />
 <!-- Favicon -->
-<link rel="icon" type="image/svg+xml" href="https://lixijack-cpu.github.io/momentum-portfolio/favicon.svg" />
+<link rel="icon" type="image/svg+xml" href="favicon.svg" />
 
 <!-- Open Graph / LinkedIn / Facebook -->
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="Systematic Equity" />
-<meta property="og:url" content="https://lixijack-cpu.github.io/momentum-portfolio/" />
 <meta property="og:title" content="Systematic Equity — Quantitative Portfolio Dashboard" />
 <meta property="og:description" content="Systematic US equity research with a defensive macro ETF sleeve: walk-forward backtests, a paper account, and simulated live tracks. No real capital is deployed." />
-<meta property="og:image" content="https://lixijack-cpu.github.io/momentum-portfolio/og-preview.jpg" />
-<meta property="og:image:secure_url" content="https://lixijack-cpu.github.io/momentum-portfolio/og-preview.jpg" />
+<meta property="og:image" content="og-preview.jpg" />
 <meta property="og:image:type" content="image/jpeg" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
@@ -42,7 +40,7 @@
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="Systematic Equity — Quantitative Portfolio Dashboard" />
 <meta name="twitter:description" content="Systematic US equity research with a defensive macro ETF sleeve: walk-forward backtests, a paper account, and simulated live tracks. No real capital is deployed." />
-<meta name="twitter:image" content="https://lixijack-cpu.github.io/momentum-portfolio/og-preview.jpg" />
+<meta name="twitter:image" content="og-preview.jpg" />
 <meta name="twitter:image:alt" content="Systematic Equity research dashboard branding with an illustrative upward curve" />
 
 <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -62,7 +60,7 @@
    under .theme-light, which the pre-paint script in <head> sets from localStorage, or
    from prefers-color-scheme when the reader has expressed no preference. There is
    deliberately no @media(prefers-color-scheme) block: it would compete with the explicit
-   toggle, and the page already requires JS to render anything at all. */
+   toggle. */
 :root{
   --bg:#121418;
   --card:rgba(255,255,255,0.03);
@@ -671,16 +669,18 @@ footer p{color:var(--muted);font-size:.74rem;max-width:72ch;line-height:1.65}
 /* ---------- states ---------- */
 #state{
   position:fixed;inset:0;z-index:200;display:flex;
-  flex-direction:column;align-items:center;justify-content:center;gap:18px;
+  flex-direction:column;align-items:center;justify-content:safe center;gap:18px;overflow:auto;
   background:var(--bg);text-align:center;padding:24px;
 }
+.static-summary{max-width:58ch;display:grid;gap:10px;color:var(--ink-2);font-size:.92rem}
+.static-summary h1{font-size:clamp(1.2rem,4vw,1.5rem);color:var(--ink);text-wrap:balance}
 .spinner{
-  width:38px;height:38px;border-radius:50%;
+  flex:none;width:38px;height:38px;border-radius:50%;
   border:2.5px solid var(--spinner-track);border-top-color:var(--blue);
   animation:spin .85s linear infinite;
 }
 @keyframes spin{to{transform:rotate(360deg)}}
-#state p{color:var(--muted);font-size:.88rem}
+#state-msg{color:var(--muted);font-size:.88rem}
 [hidden]{display:none !important}
 
 @media (max-width:720px){
@@ -725,10 +725,16 @@ footer p{color:var(--muted);font-size:.74rem;max-width:72ch;line-height:1.65}
 .hedged-daily strong{color:var(--ink)}
 @media(max-width:720px){.hedged-hero{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.hedged-hero .stat{padding:16px 12px}.hedged-hero .value{font-size:clamp(1.2rem,5.7vw,2rem)}}
 </style>
+<noscript><style>#spinner,#state-msg{display:none}</style></noscript>
 </head>
 <body>
 
 <div id="state">
+  <div class="static-summary">
+    <h1>Systematic Equity — Quantitative Portfolio Dashboard</h1>
+    <p>Systematic US equity research with a defensive macro ETF sleeve: walk-forward backtests, a paper account, and simulated live tracks.</p>
+    <p>All results are walk-forward backtests, simulations or paper trading. No real capital is deployed.</p>
+  </div>
   <div class="spinner" id="spinner"></div>
   <p id="state-msg">Loading portfolio data…</p>
 </div>
@@ -1057,7 +1063,7 @@ footer p{color:var(--muted);font-size:.74rem;max-width:72ch;line-height:1.65}
   <p>This is a personal research project. No real capital is deployed. Historical results are simulations; live-track results are paper-traded or simulated, as labeled.
      Past performance does not guarantee future results. Not investment advice.</p>
   <div class="social">
-    <a href="https://github.com/lixijack-cpu/momentum-portfolio" target="_blank" rel="noopener noreferrer" aria-label="GitHub repository">
+    <a id="repo-link" hidden target="_blank" rel="noopener noreferrer" aria-label="GitHub repository">
       <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.73.5.5 5.73.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.54-3.88-1.54-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.56-.29-5.25-1.28-5.25-5.7 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11 11 0 0 1 5.79 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.24 2.76.12 3.05.74.81 1.18 1.84 1.18 3.1 0 4.43-2.69 5.4-5.26 5.69.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.73 18.27.5 12 .5Z"/></svg>
     </a>
     <a href="https://www.linkedin.com/in/jack-power-475066327/" target="_blank" rel="noopener noreferrer" aria-label="LinkedIn profile">
@@ -3253,9 +3259,20 @@ async function loadMarketBrief() {
   }
 }
 
+function initRepoLink() {
+  const {hostname, pathname} = window.location;
+  const owner = /^([a-z0-9-]+)\.github\.io$/i.exec(hostname)?.[1];
+  const repo = pathname.split('/')[1];
+  if (!owner || !repo || repo === 'index.html' || !/^[\w.-]+$/.test(repo)) return;
+  const link = document.getElementById('repo-link');
+  link.href = `https://github.com/${owner}/${repo}`;
+  link.hidden = false;
+}
+
 async function boot() {
   // Before the fetch, so both controls work even on the failure screen.
   initTheme();
+  initRepoLink();
   initAccountTabs();
   initViewTabs();
   initEquityControls();

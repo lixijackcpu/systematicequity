@@ -115,7 +115,7 @@ async function harness(search = '', overrides = {}) {
     constructor(_element,config){this.element=_element;this.config=config;this.data=config.data;this.options=config.options;charts.push(this);}
     update(){} destroy(){this.destroyed=true;} resetZoom(){this.resetCount=(this.resetCount||0)+1;}
   }
-  const window={location:{search,pathname:'/momentum-portfolio/'},matchMedia:()=>({matches:false,addEventListener(){}}),addEventListener(){},innerWidth:1280};
+  const window={location:{search,hostname:'dashboard.invalid',pathname:'/dashboard/'},matchMedia:()=>({matches:false,addEventListener(){}}),addEventListener(){},innerWidth:1280};
   const context=vm.createContext({document,window,Chart,URLSearchParams,Intl,Date,Blob,URL,
     localStorage:{getItem:()=>null,setItem(){}},getComputedStyle:()=>({getPropertyValue:()=> '#123456'}),
     console:{log(){},warn(){},error(...args){errors.push(args.map(String).join(' '));}},setTimeout,clearTimeout,

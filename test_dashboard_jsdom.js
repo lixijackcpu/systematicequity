@@ -9,6 +9,53 @@ const source = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
 const script = [...source.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).join('\n');
 const files = {'': 'portfolio_snapshot.json', institutional: 'institutional_snapshot.json', shadow: 'shadow_snapshot.json'};
 
+const pagesDomain = ['github', 'io'].join('.');
+
+function verifyNeutralCopy(doc) {
+  assert.equal(doc.querySelector('#hdr .byline'), null);
+  for (const el of doc.querySelectorAll('#hdr, .static-summary, .about-body, meta')) {
+    assert.doesNotMatch(el.outerHTML, /Jack Power|BCom|Sauder|\bUBC\b/i);
+  }
+}
+
+function verifyStaticPage() {
+  // Build the search terms from parts so this test can scan its own source too.
+  const forbidden = ['lixijack' + '-cpu', 'momentum' + '-portfolio', pagesDomain];
+  const tests = fs.readdirSync(__dirname).filter(name => /^test_.*\.js$/.test(name));
+  for (const file of ['index.html', ...tests]) {
+    const text = fs.readFileSync(path.join(__dirname, file), 'utf8');
+    for (const term of forbidden) assert.ok(!text.includes(term), `${file} hardcodes ${term}`);
+  }
+
+  const dom = new JSDOM(source);
+  const doc = dom.window.document;
+  verifyNeutralCopy(doc);
+  const title = 'Systematic Equity — Quantitative Portfolio Dashboard';
+  const description = 'Systematic US equity research with a defensive macro ETF sleeve: walk-forward backtests, a paper account, and simulated live tracks.';
+  const disclaimer = 'All results are walk-forward backtests, simulations or paper trading. No real capital is deployed.';
+  const summary = doc.querySelector('#state .static-summary');
+  assert.equal(summary.closest('[hidden]'), null);
+  assert.equal(summary.querySelector('a'), null);
+  assert.equal(summary.querySelector('h1').textContent, title);
+  assert.deepEqual([...summary.querySelectorAll('p')].map(p => p.textContent), [description, disclaimer]);
+  assert.equal(doc.querySelector('#repo-link').hidden, true);
+  assert.equal(doc.querySelector('#repo-link').hasAttribute('href'), false);
+  const meta = [...doc.head.querySelectorAll('meta[name],meta[property]')]
+    .map(el => [el.name || el.getAttribute('property'), el.content]);
+  const tags = new Map(meta);
+  assert.equal(tags.size, meta.length, 'unique metadata keys');
+  assert.equal(tags.has('og:url') || tags.has('og:image:secure_url'), false);
+  assert.equal(doc.querySelector('link[rel="icon"]').getAttribute('href'), 'favicon.svg');
+  assert.equal(tags.get('description'), description + ' No real capital is deployed.');
+  for (const prefix of ['og', 'twitter']) {
+    assert.equal(tags.get(prefix + ':title'), title);
+    assert.equal(tags.get(prefix + ':description'), tags.get('description'));
+    assert.equal(tags.get(prefix + ':image'), 'og-preview.jpg');
+  }
+  dom.window.close();
+  console.log('PASS jsdom: neutral static summary, preview metadata and rename-safe paths');
+}
+
 const briefFile = path.join(__dirname, 'market_commentary.json');
 const sampleBrief = fs.existsSync(briefFile) ? JSON.parse(fs.readFileSync(briefFile)) : {
   schema_version: 'commentary-v1', as_of: '2026-12-14', period_label: 'December 2026',
@@ -18,9 +65,9 @@ const sampleBrief = fs.existsSync(briefFile) ? JSON.parse(fs.readFileSync(briefF
 };
 
 const money = value => value.toLocaleString('en-US', {style: 'currency', currency: 'USD'});
-async function verify(account, missingDates) {
+async function verify(account, missingDates, base = 'https://dashboard.invalid/dashboard/', expectedRepo = null) {
   const dom = new JSDOM(source.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, ''), {
-    url: 'https://dashboard.invalid/' + (account ? '?account=' + account : ''), runScripts: 'outside-only'
+    url: base + (account ? '?account=' + account : ''), runScripts: 'outside-only'
   });
   const w = dom.window, errors = [];
   w.console.error = (...args) => errors.push(args.join(' '));
@@ -32,8 +79,10 @@ async function verify(account, missingDates) {
     update() {} destroy() {} resetZoom() {}
   };
   w.fetch = async url => {
-    const name = path.basename(url.split('?')[0]);
+    const file = url.split('?')[0];
+    const name = path.basename(file);
     assert.match(name, /^[\w-]+\.json$/);
+    assert.equal(new URL(file, base).href, new URL(name, base).href);
     if (name === 'market_commentary.json') return missingDates ? {ok: false, status: 404} : {ok: true, json: async () => sampleBrief};
     const payload = JSON.parse(fs.readFileSync(path.join(__dirname, name), 'utf8'));
     if (missingDates && payload.holdings) {
@@ -46,6 +95,15 @@ async function verify(account, missingDates) {
   };
   w.eval(script.replace('\nboot();', '\nwindow.dashboardTest = {ready: boot(), cards: swapHeroCards, history: loadHistory, metrics: RiskMetrics, renderRisk: renderRiskMetrics};'));
   await w.dashboardTest.ready;
+  const doc = w.document;
+  assert.equal(doc.getElementById('state').hidden, true);
+  assert.equal(doc.getElementById('hdr').hidden, false);
+  verifyNeutralCopy(doc);
+  assert.equal(doc.querySelector('.about-body').closest('details').open, false);
+  const repo = doc.querySelector('#ftr #repo-link');
+  assert.equal(doc.getElementById('ftr').hidden, false);
+  assert.equal(repo.hidden, expectedRepo === null);
+  assert.equal(repo.getAttribute('href'), expectedRepo);
   const brief = w.document.getElementById('market-brief');
   assert.equal(brief.nextElementSibling.id, 'sector-conviction-section');
   assert.equal(brief.hidden, Boolean(missingDates));
@@ -315,10 +373,12 @@ function verifyMetricEdges(api, snapshot) {
 }
 
 (async () => {
+  verifyStaticPage();
   await verifyHedged();
   await verifyHedged(true);
   for (const account of Object.keys(files)) {
-    await verify(account, false);
+    await verify(account, false, `https://sample-owner.${pagesDomain}/dashboard/`, 'https://github.com/sample-owner/dashboard');
     await verify(account, true);
   }
+  await verify('', false, `https://sample-owner.${pagesDomain}/`);
 })().catch(error => { console.error(error); process.exitCode = 1; });
