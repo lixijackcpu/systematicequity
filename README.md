@@ -1,6 +1,6 @@
 # Systematic Equity Strategy
 
-**Live Dashboard:** [lixijack-cpu.github.io/momentum-portfolio](https://lixijack-cpu.github.io/momentum-portfolio/)
+**Live Dashboard:** [lixijackcpu.github.io/systematicequity](https://lixijackcpu.github.io/systematicequity/)
 
 A systematic, point-in-time US equity strategy combining fundamental and market signals with
 dynamic regime-based risk management. Equity exposure steps down in defensive regimes.
