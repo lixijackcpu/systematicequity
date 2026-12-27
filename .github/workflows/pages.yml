@@ -1,0 +1,153 @@
+name: Deploy static content to Pages
+
+# Every file here is finished before it is pushed, so this workflow only checks and
+# deploys. The schedule is a safety-net redeploy, not a refresh.
+on:
+  push:
+    branches: ["main"]
+  schedule:
+    # 21:00 UTC is after the New York close in both EDT and EST.
+    - cron: '0 21 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      # A backstop for the full scan made before each push. It needs no list of names: it
+      # refuses the files and fields that could carry one. This log is public, so a finding
+      # reports the file and the kind of problem, never the value.
+      - name: Static Zero-Leak Guard
+        run: |
+          python3 - <<'PY'
+          import json
+          import sys
+          from datetime import date
+          from fnmatch import fnmatch
+          from pathlib import Path
+
+          SNAPSHOTS = ['portfolio_snapshot.json', 'institutional_snapshot.json',
+                       'shadow_snapshot.json', 'institutional_hedged_snapshot.json']
+          PUBLISHED = [*SNAPSHOTS, 'market_commentary.json']
+          PRIVATE_FILES = ['*.py', '*_holdings_history.json', 'commitments_verified.json',
+                           'test_*.js', 'package*.json']
+          PRIVATE_FIELDS = {'sector_conviction', 'last_rebalance', 'target_as_of', 'signal_as_of',
+                            'macro_signal_longs', 'macro_signal_cash', 'macro_holdings'}
+          SLEEVES = ['LOCKED-EQUITY', 'LOCKED-MACRO', 'LOCKED-SHORT']
+          MAX_POINTS = {'backtest': 260, 'simulation': 15}
+
+          def objects(node):
+              if isinstance(node, dict):
+                  yield node
+                  node = list(node.values())
+              if isinstance(node, list):
+                  for child in node:
+                      yield from objects(child)
+
+          def is_weekday(day):
+              try:
+                  parsed = date.fromisoformat(day)
+              except (TypeError, ValueError):
+                  return False
+              return parsed.isoformat() == day and parsed.weekday() < 5
+
+          problems = []
+          for path in sorted(Path('.').rglob('*')):
+              name = path.name.lower()
+              if '.git' in path.parts or path.is_dir():
+                  continue
+              if any(fnmatch(name, pattern) for pattern in PRIVATE_FILES):
+                  problems.append(f'{path}: private file')
+              elif name.endswith('.json') and str(path) not in PUBLISHED:
+                  problems.append(f'{path}: unexpected data file')
+
+          for name in PUBLISHED:
+              if name == 'market_commentary.json' and not Path(name).exists():
+                  continue  # Optional: the page works without it.
+              data = json.loads(Path(name).read_text(encoding='utf-8'))
+              fields = {field for item in objects(data) for field in item}
+              problems += [f'{name}: private field {field}' for field in sorted(PRIVATE_FIELDS & fields)]
+              if name not in SNAPSHOTS:
+                  continue
+              if 'state' in data['regime']:
+                  problems.append(f'{name}: private field regime.state')
+              rows = data['holdings']['positions'] + [item for item in objects(data) if 'ticker' in item]
+              if any(row.get('ticker') not in SLEEVES for row in rows):
+                  problems.append(f'{name}: a position is not an aggregated sleeve')
+              if any(row.get('price') is not None or row.get('shares') is not None for row in rows):
+                  problems.append(f'{name}: a position carries a price or share count')
+              curve = data['equity_curve']
+              if not all(is_weekday(point['d']) for point in curve['live']):
+                  problems.append(f'{name}: weekend or malformed date in equity_curve.live')
+              for part, limit in MAX_POINTS.items():
+                  if len(curve.get(part, [])) > limit:
+                      problems.append(f'{name}: equity_curve.{part} has more than {limit} points')
+
+          for problem in problems:
+              print(f'::error::{problem}')
+          print('Static Zero-Leak Guard:', 'FAILED' if problems else 'passed')
+          sys.exit(1 if problems else 0)
+          PY
+      # Only what the page loads is served.
+      - name: Stage site
+        run: |
+          mkdir -p _site
+          cp index.html favicon.svg og-preview.jpg preview.png \
+             portfolio_snapshot.json institutional_snapshot.json shadow_snapshot.json \
+             institutional_hedged_snapshot.json _site/
+          if [ -f market_commentary.json ]; then cp market_commentary.json _site/; fi
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+      - name: Upload artifact
+        id: upload
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: '_site'
+
+  # A separate job, as in GitHub's Pages template: deploy-pages running ~300 ms
+  # after the upload in the same job raced artifact indexing ("Found 0
+  # artifact(s)"). The wait below confirms the artifact is listed before deploying.
+  deploy:
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    # Job-level grant: the artifacts listing needs actions:read, which the
+    # workflow-level permissions above leave unset. Job permissions replace the
+    # workflow block for this job, so the Pages scopes are restated.
+    permissions:
+      actions: read
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - name: Wait for github-pages artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in $(seq 1 15); do
+            count=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" \
+              --jq '[.artifacts[] | select(.name == "github-pages")] | length' || echo 0)
+            if [ "${count:-0}" -ge 1 ]; then
+              echo "github-pages artifact visible after attempt ${attempt}"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::github-pages artifact not visible after 30s"
+          exit 1
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
