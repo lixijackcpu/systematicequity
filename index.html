@@ -94,6 +94,13 @@
   --pill-bg:rgba(59,130,246,0.10);
   --pill-border:rgba(59,130,246,0.35);
   --pill-glow:0 0 18px rgba(59,130,246,0.14);
+  /* The badge inside the pill. Its text sits on two tints at once, the pill's and its own,
+     where --green and --red fall short of 4.5:1 in one theme or both. So the fills follow
+     those two hues and the inks are stepped per theme. Every pair is >=4.8:1. */
+  --pill-pos-bg:color-mix(in srgb, var(--green) 12%, transparent);
+  --pill-neg-bg:color-mix(in srgb, var(--red) 12%, transparent);
+  --pill-pos-ink:#34d399;
+  --pill-neg-ink:#f87171;
   --glow-1:rgba(59,130,246,0.13);
   --glow-2:rgba(139,92,246,0.10);
   --violet:#a78bfa;
@@ -160,6 +167,8 @@
   --pill-bg:rgba(37,99,235,0.07);
   --pill-border:rgba(37,99,235,0.28);
   --pill-glow:0 1px 3px rgba(37,99,235,0.10);
+  --pill-pos-ink:#065f46;
+  --pill-neg-ink:#b91c1c;
   --glow-1:rgba(37,99,235,0.07);
   --glow-2:rgba(139,92,246,0.06);
   --violet:#6d28d9;
@@ -223,7 +232,8 @@ header{
 .header-right{display:flex;align-items:center;gap:10px}
 .pill{
   display:flex;align-items:center;gap:10px;
-  padding:8px 14px;border-radius:999px;
+  /* Half the height of two lines of text: fully round there, not bulbous when they wrap. */
+  padding:8px 14px;border-radius:30px;
   background:var(--pill-bg);
   border:1px solid var(--pill-border);
   box-shadow:var(--pill-glow);
@@ -247,6 +257,15 @@ header{
 .theme-light .theme-toggle .icon-moon{display:none}
 .pill .nav-val{font-weight:600;font-size:0.95rem}
 .pill .nav-sub{color:var(--muted);font-size:0.72rem;display:block;font-weight:300}
+.pill-body{min-width:0}
+/* The return against the S&P 500 sits beside the NAV and drops below it on a phone. */
+.pill-top{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 8px}
+.pill-alpha{
+  font-size:0.74rem;font-weight:600;line-height:1.4;white-space:nowrap;
+  padding:1px 7px;border-radius:999px;
+}
+.pill-alpha.pos{color:var(--pill-pos-ink);background:var(--pill-pos-bg)}
+.pill-alpha.neg{color:var(--pill-neg-ink);background:var(--pill-neg-bg)}
 .dot{width:9px;height:9px;border-radius:50%;flex:0 0 auto;position:relative}
 .dot::after{content:'';position:absolute;inset:-4px;border-radius:50%;opacity:.28;background:inherit}
 .dot.fresh{background:var(--green)}
@@ -625,7 +644,7 @@ footer p{color:var(--muted);font-size:.74rem;max-width:72ch;line-height:1.65}
   .account-tabs .tab .count{margin-left:0;display:block;width:100%}
 }
 @media (max-width:479px){
-  .header-right .pill{flex-basis:100%}
+  .header-right .pill{flex-basis:100%;border-radius:18px}
   .header-right .btn-room{margin-right:auto}
 }
 @media (prefers-reduced-motion:reduce){
@@ -672,8 +691,11 @@ footer p{color:var(--muted);font-size:.74rem;max-width:72ch;line-height:1.65}
     </button>
     <div class="pill">
       <span class="dot" id="dot" title=""></span>
-      <span>
-        <span class="nav-val num" id="pill-nav">—</span>
+      <span class="pill-body">
+        <span class="pill-top">
+          <span class="nav-val num" id="pill-nav">—</span>
+          <span class="pill-alpha num" id="pill-alpha" hidden></span>
+        </span>
         <span class="nav-sub" id="pill-sub">—</span>
       </span>
     </div>
@@ -1033,6 +1055,7 @@ function themeColors() {
 /* ---------- formatting ---------- */
 const pct = (v, dp = 2) => (v * 100).toFixed(dp) + '%';
 const signedPct = (v, dp = 2) => (v >= 0 ? '+' : '') + (v * 100).toFixed(dp) + '%';
+const signedBps = v => `${v >= 0 ? '+' : ''}${Math.round(v * 10000)} bps`;
 const money = v => '$' + Math.round(v).toLocaleString('en-US');
 /* Axis ticks only. The institutional tabs put eight-figure numbers on the y-axis, and a
    column of "$80,000,000" crowds the plot area; the tooltip still prints exact dollars.
@@ -1585,9 +1608,31 @@ function renderMarkDot(s) {
   dot.title = `Daily mark as of ${s.as_of} (${days} trading session${days === 1 ? '' : 's'} ago)`;
 }
 
+/* Every call writes or clears all four properties, so a book without a live comparison
+   cannot keep the badge of the book before it. */
+function setPillAlpha(live) {
+  const badge = document.getElementById('pill-alpha');
+  const finite = v => typeof v === 'number' && Number.isFinite(v);
+  const excess = live && live.nav != null && finite(live.excess_return) ? live.excess_return : null;
+  badge.classList.remove('pos', 'neg');
+  badge.hidden = excess === null;
+  if (excess === null) {
+    badge.textContent = '';
+    badge.title = '';
+    return;
+  }
+  badge.classList.add(excess >= 0 ? 'pos' : 'neg');
+  badge.textContent = `${signedPct(excess)} vs S&P 500`;
+  badge.title = finite(live.benchmark_return)
+    ? `Live return ${signedPct(live.since_inception_return)} vs S&P 500 ${signedPct(live.benchmark_return)} `
+      + `(${signedBps(excess)}) · ${live.inception_date} to ${live.last_updated}`
+    : `Excess return vs S&P 500: ${signedPct(excess)} (${signedBps(excess)})`;
+}
+
 function renderPill(s) {
   renderMarkDot(s);
   const live = s.live;
+  setPillAlpha(live);
   if (live && live.nav != null) {
     document.getElementById('pill-nav').textContent =
       `${money2(live.nav * BOOK.scale)} · ${signedPct(live.since_inception_return)}`;
@@ -2330,7 +2375,6 @@ function renderHedged(s) {
   }
   const live = s.live;
   const windowLabel = `${live.inception_date} to ${live.last_updated}`;
-  const bps = v => `${v >= 0 ? '+' : ''}${Math.round(v * 10000)} bps`;
   const signedMoney = v => `${v < 0 ? '-' : v > 0 ? '+' : ''}${money2(Math.abs(v))}`;
   const metric = (id, value, text) => {
     const el = document.getElementById(id);
@@ -2340,21 +2384,22 @@ function renderHedged(s) {
   metric('h-ret', live.since_inception_return, signedPct(live.since_inception_return));
   metric('h-spy', live.benchmark_return, signedPct(live.benchmark_return));
   metric('h-iwm', live.benchmark_return_iwm, signedPct(live.benchmark_return_iwm));
-  metric('h-alpha', live.excess_return, bps(live.excess_return));
+  metric('h-alpha', live.excess_return, signedBps(live.excess_return));
   document.getElementById('h-ret-foot').textContent = `${money2(live.inception_nav)} → ${money2(live.nav)}\nLive start ${live.inception_date}`;
   document.getElementById('h-spy-foot').textContent = windowLabel;
-  document.getElementById('h-iwm-foot').textContent = `${windowLabel} · Excess ${bps(live.excess_return_iwm)}`;
+  document.getElementById('h-iwm-foot').textContent = `${windowLabel} · Excess ${signedBps(live.excess_return_iwm)}`;
   document.getElementById('h-alpha-foot').textContent = `Cumulative return difference · ${windowLabel}`;
   document.getElementById('hedged-chart-sub').textContent = `Daily marks from ${windowLabel} · SPY rebased to ${money2(live.inception_nav)} · ${countLabel(live.days_live, 'session')}`;
   const dailyWindow = s.equity_curve.live.length > 1 ? `${s.equity_curve.live.at(-2).d} to ${live.last_updated}` : `Inception ${live.inception_date}`;
   document.getElementById('h-daily').textContent = `Daily PnL ${signedMoney(live.daily_pnl)} (${signedPct(live.daily_return)}) · ${dailyWindow}`;
-  document.getElementById('h-daily-spy').textContent = `SPY ${signedPct(live.benchmark_daily_return)} · Excess ${bps(live.daily_return - live.benchmark_daily_return)}`;
-  document.getElementById('h-daily-iwm').textContent = `IWM ${signedPct(live.benchmark_daily_return_iwm)} · Excess ${bps(live.daily_return - live.benchmark_daily_return_iwm)}`;
+  document.getElementById('h-daily-spy').textContent = `SPY ${signedPct(live.benchmark_daily_return)} · Excess ${signedBps(live.daily_return - live.benchmark_daily_return)}`;
+  document.getElementById('h-daily-iwm').textContent = `IWM ${signedPct(live.benchmark_daily_return_iwm)} · Excess ${signedBps(live.daily_return - live.benchmark_daily_return_iwm)}`;
   renderHedgedChart(s);
   document.getElementById('model-description').textContent =
     `${BOOK.label}: ${countLabel(s.holdings.position_count, 'active name')}. ${BOOK.description}`;
   renderTabCount(s.holdings.position_count);
-  document.getElementById('pill-nav').textContent = money2(s.nav);
+  document.getElementById('pill-nav').textContent = `${money2(live.nav)} · ${signedPct(live.since_inception_return)}`;
+  setPillAlpha(live);
   document.getElementById('pill-sub').textContent = `Live (simulated) · as of ${s.as_of}`;
   renderMarkDot(s);
   document.getElementById('hedged-summary').innerHTML = [
